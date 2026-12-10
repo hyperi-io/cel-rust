@@ -209,6 +209,27 @@ impl Env {
             .with_macros(Arc::clone(&self.macros))
     }
 
+    /// [`Env::parser`] on the Pratt parser: it expands the macros of this
+    /// environment and takes its optional syntax setting.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cel::{Context, Env, Value};
+    ///
+    /// let mut env = Env::stdlib();
+    /// env.add_extension(cel::extensions::two_var_comprehensions).unwrap();
+    /// let expr = env.pratt_parser().parse("{'a': 1}.all(k, v, v > 0)").unwrap();
+    /// let context = Context::with_env(std::sync::Arc::new(env));
+    /// assert_eq!(Value::resolve(&expr, &context), Ok(Value::Bool(true)));
+    /// ```
+    #[cfg(feature = "parser_pratt")]
+    pub fn pratt_parser(&self) -> crate::parser::PrattParser {
+        crate::parser::PrattParser::new()
+            .enable_optional_syntax(self.optional)
+            .with_macros(Arc::clone(&self.macros))
+    }
+
     /// Compiles `source` into a [`Program`], expanding the macros of this
     /// environment: the standard ones of [`Env::stdlib`], and those added with
     /// [`Env::add_macro`], by extensions included.
