@@ -209,6 +209,14 @@ impl Env {
             .with_macros(Arc::clone(&self.macros))
     }
 
+    /// [`Env::parser`] for the Pratt parser.
+    #[cfg(feature = "parser_pratt")]
+    pub fn pratt_parser(&self) -> crate::parser::PrattParser {
+        crate::parser::PrattParser::new()
+            .enable_optional_syntax(self.optional)
+            .with_macros(Arc::clone(&self.macros))
+    }
+
     /// Compiles `source` into a [`Program`], expanding the macros of this
     /// environment: the standard ones of [`Env::stdlib`], and those added with
     /// [`Env::add_macro`], by extensions included.
