@@ -1152,9 +1152,26 @@ impl PrattParser {
         self
     }
 
+    /// Expands `macros` instead of the standard ones.
+    pub(crate) fn with_macros(mut self, macros: Arc<Macros>) -> Self {
+        self.macros = macros;
+        self
+    }
+
+    /// Parse, discarding the source info. See [`PrattParser::parse_with_source_info`].
     pub fn parse(self, source: &str) -> Result<IdedExpr, ParseErrors> {
+        self.parse_with_source_info(source).map(|(expr, _)| expr)
+    }
+
+    /// Parse, returning the source info alongside the expression, as
+    /// [`Parser::parse_with_source_info`](crate::parser::Parser::parse_with_source_info) does.
+    pub fn parse_with_source_info(
+        self,
+        source: &str,
+    ) -> Result<(IdedExpr, SourceInfo), ParseErrors> {
         let mut worker = PrattParserWorker::new(self, source);
-        worker.parse()
+        let expr = worker.parse()?;
+        Ok((expr, mem::take(&mut worker.helper.source_info)))
     }
 }
 
@@ -2721,6 +2738,48 @@ mod tests {
             .max_recursion_depth(48)
             .parse(expression)
             .is_err());
+    }
+
+    #[test]
+    fn parse_with_source_info_gives_the_antlr_starts() {
+        for text in [
+            "a.b.c",
+            "a.`b-c` == 1",
+            "f(x, y) + g()",
+            "[1, 2].exists(x, x > 1)",
+            "{'k': v}.size() == 1 && !has(a.b)",
+            "x ? y.z : [1][0]",
+        ] {
+            let (pratt, pratt_info) = PrattParser::new()
+                .enable_ident_escape_syntax(true)
+                .parse_with_source_info(text)
+                .unwrap();
+            let (antlr, antlr_info) = crate::parser::Parser::new()
+                .enable_ident_escape_syntax(true)
+                .parse_with_source_info(text)
+                .unwrap();
+            assert_eq!(pratt, antlr, "{text}");
+            // The ANTLR parser stores a token's last byte as its end, this one
+            // the byte after it, so only the starts compare.
+            for id in 0..64 {
+                assert_eq!(
+                    pratt_info.offset_for(id).map(|(start, _)| start),
+                    antlr_info.offset_for(id).map(|(start, _)| start),
+                    "{text}: node {id}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn env_pratt_parser_expands_the_environment_macros() {
+        let mut env = crate::Env::stdlib();
+        env.add_extension(crate::extensions::two_var_comprehensions)
+            .unwrap();
+        let text = "{'a': 1}.all(k, v, v > 0)";
+        let pratt = env.pratt_parser().parse(text).unwrap();
+        assert!(matches!(pratt.expr, Expr::Comprehension(_)));
+        assert_eq!(pratt, env.parser().parse(text).unwrap());
     }
 
     #[test]
